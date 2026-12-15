@@ -63,11 +63,11 @@ export function buildVariationExportRows(
       base.Etsy = row.etsy
         ? moneyInDisplayCurrency(row.etsy.etsyAmount, c, meta.rates)
         : 0;
-      base.Profit = row.etsy
+      base.Total = row.etsy
         ? moneyInDisplayCurrency(row.etsy.profitAmount, c, meta.rates)
         : 0;
     }
-    base.Final = moneyInDisplayCurrency(
+    base[hasEtsy ? "Total Profit" : "Final"] = moneyInDisplayCurrency(
       row.calculation.finalPrice,
       c,
       meta.rates,

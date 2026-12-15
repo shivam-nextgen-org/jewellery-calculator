@@ -497,14 +497,14 @@ export function VariationResultsTable({
                   )}
                   style={{ right: rightProfit }}
                 >
-                  Profit
+                  Total
                   {profitPercentLabel
                     ? ` (${Number(profitPercentLabel)}%)`
                     : ""}
                 </th>
               ) : null}
               <th className={cn("px-3 py-3 font-medium text-right right-0 min-w-[150px]", grid, freezeAll, headBg)}>
-                Final
+                {hasEtsy ? "Total Profit" : "Final"}
               </th>
             </tr>
           </thead>
