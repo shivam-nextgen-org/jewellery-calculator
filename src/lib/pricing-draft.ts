@@ -35,6 +35,10 @@ export interface PricingDraft {
     Record<DiamondTypeOption, DiamondGradeProfileInput>
   >;
   overridesByVariationId: Record<string, VariationOverrides>;
+  /** Desired Etsy profit % for this product. */
+  etsyProfitPercent?: number;
+  /** Total Etsy commission % for this product; null = from Etsy settings. */
+  etsyCommissionPercent?: number | null;
   /** @deprecated Prefer excelFileName; kept for resume compatibility. */
   imageName: string | null;
   ocrImportId: string | null;

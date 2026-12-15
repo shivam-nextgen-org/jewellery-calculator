@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Check, Store } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Check, Percent, Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -12,7 +12,13 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { calculateEtsyRates } from "@/lib/etsy/calculate-breakdown";
+import { formatINR } from "@/lib/format";
 import type { EtsyCommissionSettings } from "@/types/etsy";
+
+function formatPercentValue(rate: number) {
+  return `${(rate * 100).toFixed(2)}%`;
+}
 
 function Field({
   label,
@@ -67,6 +73,14 @@ export function EtsyCommissionForm({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Total commission as % of sale price — same formula the pricing engine
+  // uses, recalculated live as the rates below are edited.
+  const totals = useMemo(() => {
+    const standard = calculateEtsyRates(form);
+    const withOffsiteAds = calculateEtsyRates(form, { offsiteAds: true });
+    return { standard, withOffsiteAds };
+  }, [form]);
+
   function patch<K extends keyof EtsyCommissionSettings>(
     key: K,
     value: EtsyCommissionSettings[K],
@@ -110,6 +124,41 @@ export function EtsyCommissionForm({
             apply only when relevant to an order.
           </p>
         </div>
+      </div>
+
+      <div className="rounded-xl border border-border bg-surface p-4 shadow-sm sm:p-5">
+        <div className="flex items-center gap-2 text-champagne">
+          <Percent className="h-4 w-4" />
+          <p className="text-xs font-medium uppercase tracking-[0.1em]">
+            Total commission
+          </p>
+        </div>
+        <p className="mt-2 text-4xl font-semibold tabular-nums tracking-tight text-charcoal">
+          {formatPercentValue(totals.standard.variableRate)}
+        </p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          of the sale price, plus{" "}
+          <span className="font-medium text-charcoal">
+            {formatINR(totals.standard.fixedFees, {
+              maximumFractionDigits: 0,
+              minimumFractionDigits: 0,
+            })}
+          </span>{" "}
+          fixed per order.
+        </p>
+        <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+          Includes transaction, payment processing, regulatory and currency
+          conversion fees, TCS/TDS, and GST on the Etsy fees. Fixed amount
+          covers the payment fixed fee, listing fee (+GST), shipping,
+          insurance, packaging, returns, Payoneer and Etsy ads.
+        </p>
+        <p className="mt-2 text-xs text-muted-foreground">
+          If Offsite Ads applies to an order:{" "}
+          <span className="font-medium text-charcoal">
+            {formatPercentValue(totals.withOffsiteAds.variableRate)}
+          </span>
+          .
+        </p>
       </div>
 
       {error ? (

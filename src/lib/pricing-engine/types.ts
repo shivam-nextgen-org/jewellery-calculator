@@ -96,8 +96,12 @@ export interface VariationSpec {
 }
 
 export interface PricedVariationEtsy {
-  /** Jewellery final before Etsy markup. */
+  /** Jewellery final before Etsy markup and desired profit. */
   jewelleryFinalPrice: string;
+  /** Desired profit as a percentage of jewellery/product cost. */
+  profitPercent: string;
+  /** Desired profit amount: jewellery cost × profitPercent. */
+  profitAmount: string;
   /** Amount added so listing price covers Etsy fees + TCS/TDS. */
   etsyAmount: string;
 }
@@ -193,4 +197,11 @@ export interface PricingSessionInput extends VariationSpecInput {
    * as an addon on top of jewellery final (see `PricedVariation.etsy`).
    */
   etsyCommission?: EtsyCommissionSettings | null;
+  /** Desired profit %: price = (cost ÷ (1 − commission%)) ÷ (1 − profit%). */
+  etsyProfitPercent?: number | null;
+  /**
+   * Total Etsy commission % entered on the pricing page.
+   * null/undefined = use the total from the Etsy settings.
+   */
+  etsyCommissionPercent?: number | null;
 }

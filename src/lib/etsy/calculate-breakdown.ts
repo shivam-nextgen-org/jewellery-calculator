@@ -153,29 +153,35 @@ export function calculateEtsyBreakdown(input: {
 
 export type EtsyInclusiveSalePrice = {
   jewelleryCost: number;
-  /** Listing / sale price that covers jewellery + Etsy fees + TCS/TDS. */
+  /** Final listing price: cost ÷ (1 − commission%) ÷ (1 − profit%). */
   salePrice: number;
-  /** salePrice − jewelleryCost */
+  /** Total Etsy commission % used for this price. */
+  commissionPercent: number;
+  /** Price after adding Etsy commission only: cost ÷ (1 − commission%). */
+  priceWithCommission: number;
+  /** Desired profit % (taken out of the final price). */
+  profitPercent: number;
+  /** salePrice − priceWithCommission */
+  profitAmount: number;
+  /** priceWithCommission − jewelleryCost */
   etsyAmount: number;
-  /** Share of sale price taken by %-based fees (0–1). */
-  variableRate: number;
-  fixedFees: number;
 };
 
 /**
- * Solve for sale price P such that after Etsy expenses + TCS/TDS,
- * net ≈ jewellery cost (break-even on marketplace fees).
+ * Split Etsy costs into:
+ * - variableRate: share of the sale price taken by %-based fees (0–1),
+ *   including TCS/TDS and GST on the eligible %-fees.
+ * - fixedFees: ₹ amounts charged per order regardless of price.
  *
- * P = (C + fixedFees) / (1 − variableRate)
+ * Single source of truth — used by the inclusive sale price and by the
+ * Settings "total commission" summary so both always agree.
  */
-export function calculateEtsyInclusiveSalePrice(input: {
-  productCost: number;
-  settings: EtsyCommissionSettings;
-  applicable?: Partial<EtsyApplicableFlags>;
-}): EtsyInclusiveSalePrice {
-  const s = input.settings;
-  const C = Math.max(0, input.productCost);
-  const a = { ...DEFAULT_ETSY_APPLICABLE, ...input.applicable };
+export function calculateEtsyRates(
+  settings: EtsyCommissionSettings,
+  applicable?: Partial<EtsyApplicableFlags>,
+): { variableRate: number; fixedFees: number } {
+  const s = settings;
+  const a = { ...DEFAULT_ETSY_APPLICABLE, ...applicable };
 
   const listingFee = money(s.listingFeeUsd * s.usdToInrRate);
   const fixedPp = money(s.paymentProcessingFixedFeeInr);
@@ -212,25 +218,105 @@ export function calculateEtsyInclusiveSalePrice(input: {
   if (a.shopSetup) {
     fixedFees += money(s.oneTimeShopSetupFeeInr);
   }
-  fixedFees = money(fixedFees);
 
-  if (variableRate >= 0.99) {
-    const salePrice = money(C + fixedFees);
-    return {
-      jewelleryCost: money(C),
-      salePrice,
-      etsyAmount: money(salePrice - C),
-      variableRate,
-      fixedFees,
-    };
-  }
+  return { variableRate, fixedFees: money(fixedFees) };
+}
 
-  const salePrice = money((C + fixedFees) / (1 - variableRate));
+/**
+ * Solve for the sale price P that leaves exactly `desiredProfit` (₹) after the
+ * jewellery cost, all Etsy expenses and TCS/TDS.
+ *
+ * P = (C + desiredProfit + fixedFees) / (1 − variableRate)
+ *
+ * With desiredProfit = 0 this is the break-even price.
+ */
+export function calculateEtsySalePriceForProfit(input: {
+  productCost: number;
+  desiredProfit: number;
+  settings: EtsyCommissionSettings;
+  applicable?: Partial<EtsyApplicableFlags>;
+}): { salePrice: number; variableRate: number; fixedFees: number } {
+  const C = Math.max(0, input.productCost);
+  const X = Math.max(0, input.desiredProfit);
+  const { variableRate, fixedFees } = calculateEtsyRates(
+    input.settings,
+    input.applicable,
+  );
+  // Fees at or above 99% of the price cannot be solved; fall back to additive.
+  const salePrice =
+    variableRate >= 0.99
+      ? money(C + X + fixedFees)
+      : money((C + X + fixedFees) / (1 - variableRate));
+  return { salePrice, variableRate, fixedFees };
+}
+
+export function normalizeEtsyProfitPercent(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+/** Highest % accepted for commission or profit (100% would divide by zero). */
+export const MAX_ETSY_PERCENT = 99.99;
+
+/** Clamp a commission % to 0–99.99, rounded to 2 decimals. */
+export function normalizeEtsyCommissionPercent(value: unknown): number {
+  const n = normalizeEtsyProfitPercent(value);
+  return Math.min(n, MAX_ETSY_PERCENT);
+}
+
+/**
+ * Total Etsy commission % from the Etsy settings (all %-based fees incl.
+ * TCS/TDS and GST on fees). Used as the default for the editable
+ * commission % on the pricing page.
+ */
+export function defaultEtsyCommissionPercent(
+  settings: EtsyCommissionSettings,
+  applicable?: Partial<EtsyApplicableFlags>,
+): number {
+  const { variableRate } = calculateEtsyRates(settings, applicable);
+  return normalizeEtsyCommissionPercent(variableRate * 100);
+}
+
+/**
+ * Etsy listing price from the total commission % and profit %:
+ *
+ *   priceWithCommission = cost ÷ (1 − commission%)
+ *   salePrice           = priceWithCommission ÷ (1 − profit%)
+ *
+ * Example: cost ₹20,000, commission 29.5%, profit 50%
+ *   20,000 ÷ 70.5% = 28,368.79 → ÷ 50% = 56,737.59
+ *
+ * When `commissionPercent` is not given, the total from `settings` is used.
+ */
+export function calculateEtsyInclusiveSalePrice(input: {
+  productCost: number;
+  settings: EtsyCommissionSettings;
+  applicable?: Partial<EtsyApplicableFlags>;
+  profitPercent?: number;
+  commissionPercent?: number | null;
+}): EtsyInclusiveSalePrice {
+  const C = Math.max(0, input.productCost);
+  const commissionPercent =
+    input.commissionPercent == null
+      ? defaultEtsyCommissionPercent(input.settings, input.applicable)
+      : normalizeEtsyCommissionPercent(input.commissionPercent);
+  const profitPercent = Math.min(
+    normalizeEtsyProfitPercent(input.profitPercent),
+    MAX_ETSY_PERCENT,
+  );
+
+  const withCommission = C / (1 - commissionPercent / 100);
+  const salePrice = money(withCommission / (1 - profitPercent / 100));
+  const priceWithCommission = money(withCommission);
+
   return {
     jewelleryCost: money(C),
     salePrice,
-    etsyAmount: money(salePrice - C),
-    variableRate,
-    fixedFees,
+    commissionPercent,
+    priceWithCommission,
+    profitPercent,
+    profitAmount: money(salePrice - priceWithCommission),
+    etsyAmount: money(priceWithCommission - C),
   };
 }

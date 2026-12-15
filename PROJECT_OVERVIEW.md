@@ -164,8 +164,9 @@ show a themed animated loader over a blurred background.
   MongoDB driver).
 - **Auth:** JWT session stored in an httpOnly cookie (via `jose`), passwords
   hashed with bcrypt, plus hashed API keys.
-- **Pricing engine:** a dedicated, well-tested module using `decimal.js` for
-  exact money math (never duplicated in the UI).
+- **Pricing engine:** a dedicated module (`src/lib/pricing-engine`) using
+  `decimal.js` for exact money math, kept separate from the UI. There is a
+  small dev check script (`check.ts`) but no automated test suite yet.
 - **OCR:** Tesseract.js (reads design-sheet images locally).
 - **Excel:** `xlsx` / `xlsx-js-style` for import and styled export.
 - **Scheduling:** `node-cron` for daily rate/FX updates.

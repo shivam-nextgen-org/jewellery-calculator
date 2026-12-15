@@ -35,6 +35,9 @@ export interface EtsyCommissionSettings {
   usdToInrRate: number;
 }
 
+/** Minimum desired Etsy profit, calculated as a percentage of product cost. */
+export const MIN_ETSY_PROFIT_PERCENT = 10;
+
 export const DEFAULT_ETSY_COMMISSION: EtsyCommissionSettings = {
   transactionFeePercent: 6.5,
   paymentProcessingFeePercent: 5,

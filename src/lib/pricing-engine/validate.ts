@@ -1,3 +1,4 @@
+import { MIN_ETSY_PROFIT_PERCENT } from "@/types/etsy";
 import { d } from "./decimal";
 import type { PricingSessionInput, PricingValidationIssue } from "./types";
 import { countMetalCombinations } from "./variations";
@@ -198,6 +199,34 @@ export function validatePricingSession(
         field: `purity:${purity}`,
         message: `Missing purity percentage for ${purity}.`,
       });
+    }
+  }
+
+  if (session.etsyCommission) {
+    const profitPercent = Number(session.etsyProfitPercent ?? 0);
+    if (
+      !Number.isFinite(profitPercent) ||
+      profitPercent < MIN_ETSY_PROFIT_PERCENT
+    ) {
+      issues.push({
+        field: "etsyProfitPercent",
+        message: `Etsy profit must be at least ${MIN_ETSY_PROFIT_PERCENT}%.`,
+      });
+    } else if (profitPercent >= 100) {
+      issues.push({
+        field: "etsyProfitPercent",
+        message: "Etsy profit must be less than 100%.",
+      });
+    }
+
+    if (session.etsyCommissionPercent != null) {
+      const commission = Number(session.etsyCommissionPercent);
+      if (!Number.isFinite(commission) || commission < 0 || commission >= 100) {
+        issues.push({
+          field: "etsyCommissionPercent",
+          message: "Etsy commission must be between 0% and 99.99%.",
+        });
+      }
     }
   }
 

@@ -164,6 +164,12 @@ export function PricingResultsView() {
       })),
       overridesByVariationId: draft.overridesByVariationId,
       etsyCommission: etsyEnabled ? etsySettings : null,
+      etsyProfitPercent: etsyEnabled
+        ? Math.max(0, Number(draft.etsyProfitPercent) || 0)
+        : 0,
+      etsyCommissionPercent: etsyEnabled
+        ? (draft.etsyCommissionPercent ?? null)
+        : null,
     };
   }, [draft, etsyEnabled, etsySettings]);
 
@@ -177,6 +183,24 @@ export function PricingResultsView() {
     return calculateAllVariations(sessionInput);
   }, [sessionInput, validationIssues.length]);
 
+  // If the only blocker is the Etsy minimum-profit rule, calculate the plain
+  // jewellery range so the Etsy dialog can still show the real product cost
+  // while the user corrects the profit percentage.
+  const basePricedVariations = useMemo(() => {
+    if (!sessionInput || pricedVariations.length > 0) return [];
+    const onlyProfitIssue =
+      validationIssues.length > 0 &&
+      validationIssues.every(
+        (issue) => issue.field === "etsyProfitPercent",
+      );
+    if (!onlyProfitIssue) return [];
+    return calculateAllVariations({
+      ...sessionInput,
+      etsyCommission: null,
+      etsyProfitPercent: 0,
+    });
+  }, [sessionInput, pricedVariations.length, validationIssues]);
+
   const variationCount = sessionInput ? countVariations(sessionInput) : 0;
 
   const priceRange = useMemo(
@@ -186,15 +210,14 @@ export function PricingResultsView() {
 
   /** Mid jewellery cost (before Etsy) for the breakdown dialog. */
   const etsyProductCost = useMemo(() => {
-    if (pricedVariations.length === 0) return 0;
-    if (pricedVariations[0]?.etsy) {
-      const values = pricedVariations.map((v) =>
-        toMoneyNumber(v.etsy!.jewelleryFinalPrice),
-      );
-      return (Math.min(...values) + Math.max(...values)) / 2;
-    }
-    return (priceRange.min + priceRange.max) / 2;
-  }, [pricedVariations, priceRange.min, priceRange.max]);
+    const source =
+      pricedVariations.length > 0 ? pricedVariations : basePricedVariations;
+    if (source.length === 0) return 0;
+    const values = source.map((v) =>
+      toMoneyNumber(v.etsy?.jewelleryFinalPrice ?? v.calculation.finalPrice),
+    );
+    return (Math.min(...values) + Math.max(...values)) / 2;
+  }, [pricedVariations, basePricedVariations]);
 
   function persist(next: PricingDraft) {
     setDraft(next);
@@ -366,7 +389,13 @@ export function PricingResultsView() {
                 maximumFractionDigits: 0,
                 minimumFractionDigits: 0,
               })}
-              {etsyEnabled ? " · incl. Etsy" : ""}
+              {etsyEnabled
+                ? ` · incl. Etsy${
+                    (draft?.etsyProfitPercent ?? 0) > 0
+                      ? ` + ${draft?.etsyProfitPercent}% profit`
+                      : ""
+                  }`
+                : ""}
             </span>
           </div>
         </CardHeader>
@@ -471,6 +500,19 @@ export function PricingResultsView() {
           onOpenChange={setEtsyOpen}
           productCost={etsyProductCost}
           defaults={etsySettings}
+          profitPercent={Math.max(
+            0,
+            Number(draft?.etsyProfitPercent) || 0,
+          )}
+          onProfitPercentChange={(next) => {
+            if (!draft) return;
+            persist({ ...draft, etsyProfitPercent: next });
+          }}
+          commissionPercent={draft?.etsyCommissionPercent ?? null}
+          onCommissionPercentChange={(next) => {
+            if (!draft) return;
+            persist({ ...draft, etsyCommissionPercent: next });
+          }}
         />
       ) : null}
     </div>

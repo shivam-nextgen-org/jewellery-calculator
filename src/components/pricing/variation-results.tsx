@@ -139,24 +139,32 @@ function BreakdownBlock({
         {variation.etsy ? (
           <div className="mb-2 space-y-1 text-sm">
             <p className="flex justify-between gap-4 text-muted-foreground">
-              <span>Jewellery</span>
+              <span>Product cost</span>
               <span className="tabular-nums">
                 {money(variation.etsy.jewelleryFinalPrice, fmt)}
               </span>
             </p>
             <p className="flex justify-between gap-4 text-muted-foreground">
-              <span>Etsy fees</span>
+              <span>Etsy cost</span>
               <span className="tabular-nums">
                 {money(variation.etsy.etsyAmount, fmt)}
+              </span>
+            </p>
+            <p className="flex justify-between gap-4 text-muted-foreground">
+              <span>
+                Profit ({Number(variation.etsy.profitPercent)}% on cost)
+              </span>
+              <span className="tabular-nums">
+                {money(variation.etsy.profitAmount, fmt)}
               </span>
             </p>
           </div>
         ) : null}
         <p className="text-xs uppercase tracking-[0.06em] text-champagne">
-          Final Price
+          {variation.etsy ? "Overall Price" : "Final Price"}
           {variation.etsy ? (
             <span className="ml-1 font-normal normal-case tracking-normal text-muted-foreground">
-              (incl. Etsy)
+              (cost + Etsy + profit)
             </span>
           ) : null}
           {c.appliedOverrides.finalPrice && (
@@ -193,7 +201,7 @@ function OverrideEditor({
       <p className="text-xs uppercase tracking-[0.06em] text-muted-foreground">
         Manual overrides
         {variation.etsy
-          ? " · Etsy fees are added after jewellery final"
+          ? " · Etsy fees and profit are added after jewellery final"
           : ""}
       </p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -316,16 +324,20 @@ export function VariationResultsTable({
   }
 
   const hasEtsy = variations.some((v) => Boolean(v.etsy));
-  const tableColSpan = TABLE_COL_SPAN_BASE + (hasEtsy ? 1 : 0);
-  // Right-frozen widths: Final 150 · Etsy 90 (optional) · Other 80 · Making 90 · Dia 110
+  const profitPercentLabel = variations.find((v) => v.etsy)?.etsy
+    ?.profitPercent;
+  const tableColSpan = TABLE_COL_SPAN_BASE + (hasEtsy ? 2 : 0);
+  // Right-frozen widths:
+  // Final 150 · Profit 100 (optional) · Etsy 90 (optional) · Other 80 · Making 90 · Dia 110
   const rightFinal = 150;
-  const rightEtsy = hasEtsy ? 90 : 0;
-  const rightOther = rightFinal + rightEtsy; // 150 or 240
-  const rightMaking = rightOther + 80; // 230 or 320
-  const rightDiamond = rightMaking + 90; // 320 or 410
+  const rightProfit = rightFinal;
+  const rightEtsy = rightFinal + (hasEtsy ? 100 : 0); // 250 or 150
+  const rightOther = rightEtsy + (hasEtsy ? 90 : 0); // 340 or 150
+  const rightMaking = rightOther + 80; // 420 or 230
+  const rightDiamond = rightMaking + 90; // 510 or 320
 
   // Column classes for the frozen (sticky) columns. Left group: toggle +
-  // Variation. Right group: Diamond ₹, Making, Other, Etsy?, Final, edit. Middle
+  // Variation. Right group: Diamond ₹, Making, Other, Etsy?, Profit?, Final, edit. Middle
   // columns scroll horizontally between them.
   // Frozen columns use a distinct champagne tint so they stand out from the
   // scrolling (white) middle columns.
@@ -470,9 +482,25 @@ export function VariationResultsTable({
                     freezeLg,
                     headBg,
                   )}
-                  style={{ right: rightFinal }}
+                  style={{ right: rightEtsy }}
                 >
                   Etsy
+                </th>
+              ) : null}
+              {hasEtsy ? (
+                <th
+                  className={cn(
+                    "px-3 py-3 font-medium text-right min-w-[100px]",
+                    grid,
+                    freezeLg,
+                    headBg,
+                  )}
+                  style={{ right: rightProfit }}
+                >
+                  Profit
+                  {profitPercentLabel
+                    ? ` (${Number(profitPercentLabel)}%)`
+                    : ""}
                 </th>
               ) : null}
               <th className={cn("px-3 py-3 font-medium text-right right-0 min-w-[150px]", grid, freezeAll, headBg)}>
@@ -619,10 +647,25 @@ export function VariationResultsTable({
                           freezeLg,
                           cellBg,
                         )}
-                        style={{ right: rightFinal }}
+                        style={{ right: rightEtsy }}
                       >
                         {row.etsy
                           ? money(row.etsy.etsyAmount, fmt)
+                          : "—"}
+                      </td>
+                    ) : null}
+                    {hasEtsy ? (
+                      <td
+                        className={cn(
+                          "px-3 py-3 text-right tabular-nums whitespace-nowrap min-w-[100px]",
+                          grid,
+                          freezeLg,
+                          cellBg,
+                        )}
+                        style={{ right: rightProfit }}
+                      >
+                        {row.etsy
+                          ? money(row.etsy.profitAmount, fmt)
                           : "—"}
                       </td>
                     ) : null}

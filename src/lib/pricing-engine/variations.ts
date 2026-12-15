@@ -397,7 +397,10 @@ export function calculateAllVariations(
   });
 
   if (!session.etsyCommission) return rows;
-  return applyEtsyToPricedVariations(rows, session.etsyCommission);
+  return applyEtsyToPricedVariations(rows, session.etsyCommission, {
+    profitPercent: session.etsyProfitPercent ?? 0,
+    commissionPercent: session.etsyCommissionPercent ?? null,
+  });
 }
 
 export function getPriceRange(variations: PricedVariation[]): {

@@ -8,8 +8,14 @@ import {
   resolveStoneGrades,
   variationBreakdown,
 } from "./variations";
-import type { VariationMatrixInput, VariationSpecInput } from "./types";
+import type {
+  PricingSessionInput,
+  VariationMatrixInput,
+  VariationSpecInput,
+} from "./types";
 import type { GoldPurityOption } from "@/types/jewellery";
+import { DEFAULT_ETSY_COMMISSION } from "@/types/etsy";
+import { validatePricingSession } from "./validate";
 
 const percentages = {
   "9K": 37.5, "10K": 41.7, "14K": 58.5, "18K": 75, "22K": 91.6, "24K": 99.9,
@@ -275,6 +281,41 @@ describe("per-stone diamond discounts", () => {
     expect(lab?.calculation.breakdown.diamondDiscountPercent).toBe("0");
     expect(natural?.calculation.diamondDiscountAmount).toBe("20000.00");
     expect(lab?.calculation.diamondDiscountAmount).toBe("0.00");
+  });
+
+  it("requires at least 10% Etsy profit when Etsy is enabled", () => {
+    const session: PricingSessionInput = {
+      netWeight: 1,
+      diamondWeight: 1,
+      gold24kRate: 10000,
+      silverRate: 90,
+      purityPercentages: { "18K": 75 },
+      metals: ["gold"],
+      purities: ["18K"],
+      colors: ["yellow"],
+      diamondTypes: ["natural"],
+      diamondRateNatural: 100_000,
+      diamondRateLabGrown: 45_000,
+      diamondRateMoissanite: 8000,
+      diamondDiscountPercentNatural: 0,
+      diamondDiscountPercentLabGrown: 0,
+      diamondDiscountPercentMoissanite: 0,
+      makingCharge: 0,
+      makingCalcType: "fixed",
+      otherCharges: [],
+      etsyCommission: DEFAULT_ETSY_COMMISSION,
+    };
+
+    expect(
+      validatePricingSession({ ...session, etsyProfitPercent: 9.99 }).some(
+        (issue) => issue.field === "etsyProfitPercent",
+      ),
+    ).toBe(true);
+    expect(
+      validatePricingSession({ ...session, etsyProfitPercent: 10 }).some(
+        (issue) => issue.field === "etsyProfitPercent",
+      ),
+    ).toBe(false);
   });
 
   it("keeps a moissanite row on the moissanite rate and discount", () => {

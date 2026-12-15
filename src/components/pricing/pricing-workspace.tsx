@@ -75,8 +75,16 @@ import type {
   PricingStep,
   VariationSelection,
 } from "@/types/jewellery";
-import type { EtsyCommissionSettings } from "@/types/etsy";
+import {
+  MIN_ETSY_PROFIT_PERCENT,
+  type EtsyCommissionSettings,
+} from "@/types/etsy";
 import { cn } from "@/lib/utils";
+import {
+  calculateEtsyInclusiveSalePrice,
+  defaultEtsyCommissionPercent,
+  normalizeEtsyCommissionPercent,
+} from "@/lib/etsy/calculate-breakdown";
 
 function hasAnyPricingDiamondDiscount(
   pricing: Pick<
@@ -442,6 +450,18 @@ export function PricingWorkspace({
   const [isCalculating, setIsCalculating] = useState(false);
   const [etsyCommission, setEtsyCommission] =
     useState<EtsyCommissionSettings | null>(null);
+  const [etsyProfitPercent, setEtsyProfitPercent] =
+    useState(MIN_ETSY_PROFIT_PERCENT);
+  // null = use the total commission % from Etsy settings.
+  const [etsyCommissionPercent, setEtsyCommissionPercent] = useState<
+    number | null
+  >(null);
+  const settingsCommissionPercent = useMemo(
+    () => (etsyCommission ? defaultEtsyCommissionPercent(etsyCommission) : 0),
+    [etsyCommission],
+  );
+  const effectiveCommissionPercent =
+    etsyCommissionPercent ?? settingsCommissionPercent;
 
   useEffect(() => {
     let cancelled = false;
@@ -487,6 +507,8 @@ export function PricingWorkspace({
     entryMode?: PricingEntryMode;
     excelFileName?: string | null;
     excelRows?: ExcelTableRow[];
+    etsyProfitPercent?: number;
+    etsyCommissionPercent?: number | null;
     selectedRowIndex?: number | null;
     resume?: boolean;
   }) {
@@ -513,6 +535,12 @@ export function PricingWorkspace({
       diamondGradeByType: gradeByType,
       overridesByVariationId:
         overrides?.overridesByVariationId ?? overridesByVariationId,
+      etsyProfitPercent:
+        overrides?.etsyProfitPercent ?? etsyProfitPercent,
+      etsyCommissionPercent:
+        overrides?.etsyCommissionPercent === undefined
+          ? etsyCommissionPercent
+          : overrides.etsyCommissionPercent,
       imageName: null,
       ocrImportId: null,
       step: overrides?.step ?? step,
@@ -552,6 +580,16 @@ export function PricingWorkspace({
     setDiscountEnabled(hasAnyPricingDiamondDiscount(restoredPricing));
     setSelection(migrateVariationSelection(draft.selection, diamondProfiles));
     setOverridesByVariationId(draft.overridesByVariationId);
+    setEtsyProfitPercent(
+      draft.etsyProfitPercent == null
+        ? MIN_ETSY_PROFIT_PERCENT
+        : Math.max(0, Number(draft.etsyProfitPercent) || 0),
+    );
+    setEtsyCommissionPercent(
+      draft.etsyCommissionPercent == null
+        ? null
+        : normalizeEtsyCommissionPercent(draft.etsyCommissionPercent),
+    );
     const mode: PricingEntryMode =
       draft.entryMode ??
       (draft.excelRows?.length
@@ -746,6 +784,8 @@ export function PricingWorkspace({
       })),
       overridesByVariationId,
       etsyCommission,
+      etsyProfitPercent: etsyCommission ? etsyProfitPercent : 0,
+      etsyCommissionPercent: etsyCommission ? etsyCommissionPercent : null,
     };
   }, [
     extracted,
@@ -756,12 +796,36 @@ export function PricingWorkspace({
     overridesByVariationId,
     diamondProfiles,
     etsyCommission,
+    etsyProfitPercent,
+    etsyCommissionPercent,
   ]);
 
   const validationIssues = useMemo(
     () => validatePricingSession(sessionInput),
     [sessionInput],
   );
+  const etsyProfitInvalid = Boolean(
+    etsyCommission &&
+      (etsyProfitPercent < MIN_ETSY_PROFIT_PERCENT ||
+        etsyProfitPercent >= 100 ||
+        effectiveCommissionPercent >= 100),
+  );
+
+  // Worked example on ₹20,000 with the % entered above, e.g.
+  // ₹20,000 ÷ 70.5% = ₹28,368.79 ÷ 50% = ₹56,737.59
+  const etsyFormulaExample = useMemo(() => {
+    if (!etsyCommission) return "";
+    const example = calculateEtsyInclusiveSalePrice({
+      productCost: 20_000,
+      settings: etsyCommission,
+      commissionPercent: effectiveCommissionPercent,
+      profitPercent: etsyProfitPercent,
+    });
+    const keep = (pct: number) => `${(100 - pct).toFixed(2).replace(/\.?0+$/, "")}%`;
+    return `Example: ₹20,000 ÷ ${keep(example.commissionPercent)} = ${formatINR(
+      example.priceWithCommission,
+    )} ÷ ${keep(example.profitPercent)} = ${formatINR(example.salePrice)} final price.`;
+  }, [etsyCommission, effectiveCommissionPercent, etsyProfitPercent]);
 
   const breakdown = useMemo(
     () => variationBreakdown(sessionInput),
@@ -1145,6 +1209,12 @@ export function PricingWorkspace({
                 (s === "price" || s === "variations" || s === "review") &&
                 hasData
               ) {
+                if (
+                  etsyProfitInvalid &&
+                  (s === "variations" || s === "review")
+                ) {
+                  return;
+                }
                 setStep(s);
               }
             }}
@@ -1887,6 +1957,67 @@ export function PricingWorkspace({
                         Add Charge
                       </Button>
                     </div>
+
+                    {etsyCommission ? (
+                      <div className="mt-5 border-t border-border/70 pt-4">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <Field label="Etsy Commission (total %)">
+                            <NumberInput
+                              min={0}
+                              max={99.99}
+                              step="0.01"
+                              value={effectiveCommissionPercent}
+                              onValueChange={(n) =>
+                                setEtsyCommissionPercent(
+                                  normalizeEtsyCommissionPercent(n),
+                                )
+                              }
+                            />
+                          </Field>
+                          <Field label="Etsy Profit (%)">
+                            <NumberInput
+                              min={MIN_ETSY_PROFIT_PERCENT}
+                              max={99.99}
+                              step="0.01"
+                              value={etsyProfitPercent}
+                              aria-invalid={etsyProfitInvalid}
+                              onValueChange={(n) =>
+                                setEtsyProfitPercent(Math.max(0, n || 0))
+                              }
+                            />
+                          </Field>
+                        </div>
+                        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                          Default commission from Etsy settings:{" "}
+                          {settingsCommissionPercent.toFixed(2)}%.
+                          {etsyCommissionPercent != null &&
+                          etsyCommissionPercent !== settingsCommissionPercent ? (
+                            <>
+                              {" "}
+                              <button
+                                type="button"
+                                className="font-medium text-charcoal underline underline-offset-2"
+                                onClick={() => setEtsyCommissionPercent(null)}
+                              >
+                                Use settings value
+                              </button>
+                            </>
+                          ) : null}
+                        </p>
+                        <p
+                          className={
+                            etsyProfitInvalid
+                              ? "mt-2 text-xs font-medium leading-relaxed text-destructive"
+                              : "mt-2 text-xs leading-relaxed text-muted-foreground"
+                          }
+                          role={etsyProfitInvalid ? "alert" : undefined}
+                        >
+                          {etsyProfitInvalid
+                            ? `Profit must be between ${MIN_ETSY_PROFIT_PERCENT}% and 99.99%. You cannot continue until it is fixed.`
+                            : etsyFormulaExample}
+                        </p>
+                      </div>
+                    ) : null}
                   </PricingCard>
 
                   <div className="border-t border-border/70 pt-4">
